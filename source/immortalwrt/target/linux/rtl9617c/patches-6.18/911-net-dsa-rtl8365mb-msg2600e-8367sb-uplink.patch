@@ -1,0 +1,125 @@
+From: MSG2600E bring-up
+Subject: [PATCH] net: dsa: rtl8365mb: fix MSG2600E RTL8367SB uplink VLAN setup
+
+The RTL8367SB downstream ports (lan5..lan8) reach the SoC through the
+switch CPU port 6.  Make traffic between the switch ports and the host
+work on the MSG2600E:
+
+  - program a default VLAN 1 entry that contains every switch port,
+    with the CPU port as a member, and make VLAN 1 the PVID of all
+    ports;
+  - keep the CPU port in the VLAN_MC membership mask, otherwise frames
+    whose VID comes from the port PVID are dropped on egress;
+  - raise the indirect-access poll timeout so the switch has enough
+    time to answer on this MDIO bus.
+
+--- a/drivers/net/dsa/realtek/rtl8365mb_main.c
++++ b/drivers/net/dsa/realtek/rtl8365mb_main.c
+@@ -867,7 +867,7 @@
+ 
+ 	return regmap_read_poll_timeout(priv->map_nolock,
+ 					RTL8365MB_INDIRECT_ACCESS_STATUS_REG,
+-					val, !val, 10, 100);
++					val, !val, 10, 10000);
+ }
+ 
+ static int rtl8365mb_phy_ocp_prepare(struct realtek_priv *priv, int phy,
+@@ -2153,6 +2153,50 @@
+ 	ret = regmap_update_bits(priv->map, RTL8365MB_VLAN_CTRL_REG,
+ 				 RTL8365MB_VLAN_CTRL_EN_MASK,
+ 				 FIELD_PREP(RTL8365MB_VLAN_CTRL_EN_MASK, 1));
++	if (ret)
++		return ret;
++
++	/* Program a default VLAN 1 that contains every switch port including
++	 * the CPU port, and make it the PVID of all ports. Without it the
++	 * VLAN4k table has no entry that allows untagged downstream traffic to
++	 * reach the CPU port.
++	 */
++	{
++		u16 avail = 0, cpu = 0, untag = 0;
++
++		dsa_switch_for_each_available_port(dp, ds) {
++			avail |= BIT(dp->index);
++			if (dsa_port_is_cpu(dp))
++				cpu |= BIT(dp->index);
++			else
++				untag |= BIT(dp->index);
++		}
++		dsa_switch_for_each_cpu_port(dp, ds)
++			cpu |= BIT(dp->index);
++
++		avail |= cpu;
++		untag &= ~cpu;
++
++		ret = rtl8365mb_vlan_4k_entry_set(ds, 1, avail, untag);
++		if (ret) {
++			dev_err(priv->dev, "failed to program VLAN 1: %pe\n",
++				ERR_PTR(ret));
++			return ret;
++		}
++	}
++
++	mutex_lock(&priv->vlan_lock);
++	dsa_switch_for_each_available_port(dp, ds) {
++		ret = rtl8365mb_vlan_pvid_port_set(ds, dp->index, 1, NULL);
++		if (ret) {
++			dev_err(priv->dev,
++				"Failed to set default PVID on port %d\n",
++				dp->index);
++			break;
++		}
++	}
++	mutex_unlock(&priv->vlan_lock);
++
+ 	return ret;
+ }
+ 
+--- a/drivers/net/dsa/realtek/rtl8365mb_vlan.c
++++ b/drivers/net/dsa/realtek/rtl8365mb_vlan.c
+@@ -598,6 +598,18 @@
+ 	else
+ 		vlanmc.member &= ~BIT(port);
+ 
++	/* Keep the CPU port in the membership mask: when the VID of a frame
++	 * comes from the port PVID, the ASIC validates egress membership
++	 * against this table too, so dropping the CPU port from it silently
++	 * breaks all traffic towards the host.
++	 */
++	if (include) {
++		struct dsa_port *cpu_dp;
++
++		dsa_switch_for_each_cpu_port(cpu_dp, ds)
++			vlanmc.member |= BIT(cpu_dp->index);
++	}
++
+ 	/* just like we don't need to create a VLAN_MC when there is no port
+ 	 * using it as PVID, we can erase it when there is no more port using
+ 	 * it as PVID.
+@@ -942,3 +954,17 @@
+ 
+ 	return ret;
+ }
++
++int rtl8365mb_vlan_4k_entry_set(struct dsa_switch *ds, u16 vid, u16 member,
++				u16 untag)
++{
++	struct realtek_priv *priv = ds->priv;
++	struct rtl8365mb_vlan4k vlan4k = {0};
++
++	vlan4k.vid = vid;
++	vlan4k.member = member;
++	vlan4k.untag = untag;
++	vlan4k.ivl_en = true;
++
++	return rtl8365mb_vlan_4k_write(priv, &vlan4k);
++}
+--- a/drivers/net/dsa/realtek/rtl8365mb_vlan.h
++++ b/drivers/net/dsa/realtek/rtl8365mb_vlan.h
+@@ -36,4 +36,6 @@
+ int rtl8365mb_vlan_pvid_port_set(struct dsa_switch *ds, int port, u16 vid,
+ 				 struct netlink_ext_ack *extack);
+ int rtl8365mb_vlan_pvid_port_clear(struct dsa_switch *ds, int port, u16 vid);
++int rtl8365mb_vlan_4k_entry_set(struct dsa_switch *ds, u16 vid, u16 member,
++				u16 untag);
+ #endif /* _REALTEK_RTL8365MB_VLAN_H */

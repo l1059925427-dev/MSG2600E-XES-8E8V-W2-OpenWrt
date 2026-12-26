@@ -1,0 +1,51 @@
+#!/bin/sh
+# Persist OpenWrt config on the USB ext4 partition (/dev/sda2) when running
+# from initramfs: bind /etc/config, /etc/dropbear and /root onto it.
+. /lib/functions.sh
+
+usbcfg_mount() {
+	local i=0 info maj min
+
+	echo "usbcfg: hook enter" > /dev/kmsg
+	mount -t proc proc /proc 2>/dev/null
+	mount -t sysfs sysfs /sys 2>/dev/null
+	mkdir -p /dev /mnt/usbcfg
+
+	while [ $i -lt 20 ]; do
+		info=$(awk '$4 == "sda2" { print $1, $2 }' /proc/partitions 2>/dev/null)
+		if [ -n "$info" ]; then
+			maj=${info% *}
+			min=${info#* }
+			[ -e /dev/sda2 ] || mknod /dev/sda2 b "$maj" "$min" 2>/dev/null
+			if mount -t ext4 -o rw /dev/sda2 /mnt/usbcfg 2>/dev/null; then
+				echo "usbcfg: mounted after $i tries" > /dev/kmsg
+				break
+			fi
+		fi
+		sleep 1
+		i=$((i + 1))
+	done
+
+	if ! mountpoint -q /mnt/usbcfg; then
+		echo "usbcfg: mount failed" > /dev/kmsg
+		return 0
+	fi
+
+	mkdir -p /mnt/usbcfg/etc /mnt/usbcfg/root
+	if [ ! -d /mnt/usbcfg/etc/config ]; then
+		cp -a /etc/config /mnt/usbcfg/etc/
+	fi
+	if [ ! -d /mnt/usbcfg/etc/dropbear ]; then
+		cp -a /etc/dropbear /mnt/usbcfg/etc/ 2>/dev/null
+	fi
+
+	mount --bind /mnt/usbcfg/etc/config /etc/config
+	[ -d /mnt/usbcfg/etc/dropbear ] && \
+		mount --bind /mnt/usbcfg/etc/dropbear /etc/dropbear
+	mount --bind /mnt/usbcfg/root /root
+	echo "usbcfg: binds done" > /dev/kmsg
+}
+
+boot_hook_add preinit_main usbcfg_mount
+boot_hook_add initramfs usbcfg_mount
+echo "usbcfg: hook registered" > /dev/kmsg

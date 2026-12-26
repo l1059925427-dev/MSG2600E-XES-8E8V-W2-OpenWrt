@@ -1,0 +1,28 @@
+--- a/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
+@@ -1350,7 +1350,24 @@
+ 		rtw8192xb_bw_setting(rtwdev, bw, RF_PATH_B);
+ 	}
+ 
+-	if (bw == RTW89_CHANNEL_WIDTH_5 || bw == RTW89_CHANNEL_WIDTH_10) {
++	/*
++	 * Vendor halbb_bw_setting_8192xb sets ADC decimation (0xc0ec/0xc1ec
++	 * bits 14:13) to 0 for normal bandwidths on CAV (cv 0) chips; only
++	 * CBV and later use decimation 2.  Forcing 2 on CAV breaks 40MHz RX:
++	 * 40MHz PPDUs fail CRC and even legacy reception misbehaves.
++	 */
++	if (rtwdev->hal.cv == CHIP_CAV) {
++		if (bw == RTW89_CHANNEL_WIDTH_5) {
++			rtw89_phy_write32_mask(rtwdev, 0xc0ec, 0x6000, 0x1);
++			rtw89_phy_write32_mask(rtwdev, 0xc1ec, 0x6000, 0x1);
++		} else if (bw == RTW89_CHANNEL_WIDTH_10) {
++			rtw89_phy_write32_mask(rtwdev, 0xc0ec, 0x6000, 0x2);
++			rtw89_phy_write32_mask(rtwdev, 0xc1ec, 0x6000, 0x2);
++		} else {
++			rtw89_phy_write32_mask(rtwdev, 0xc0ec, 0x6000, 0x0);
++			rtw89_phy_write32_mask(rtwdev, 0xc1ec, 0x6000, 0x0);
++		}
++	} else if (bw == RTW89_CHANNEL_WIDTH_5 || bw == RTW89_CHANNEL_WIDTH_10) {
+ 		rtw89_phy_write32_mask(rtwdev, 0xc0ec, 0x6000, 0x1);
+ 		rtw89_phy_write32_mask(rtwdev, 0xc1ec, 0x6000, 0x1);
+ 	} else if (bw == RTW89_CHANNEL_WIDTH_20 || bw == RTW89_CHANNEL_WIDTH_40) {

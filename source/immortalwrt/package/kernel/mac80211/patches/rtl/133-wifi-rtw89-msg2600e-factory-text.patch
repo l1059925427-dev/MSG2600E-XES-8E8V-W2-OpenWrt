@@ -1,0 +1,326 @@
+--- a/drivers/net/wireless/realtek/rtw89/rtw89_factory.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw89_factory.c
+@@ -1,5 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause
+ 
++#include <linux/etherdevice.h>
++#include <linux/firmware.h>
+ #include <linux/nvmem-consumer.h>
+ #include <linux/property.h>
+ 
+@@ -10,6 +12,7 @@
+ #define RTW89_FACTORY_CELL_NAME		"wifi-calibration"
+ #define RTW89_FACTORY_MAGIC		"TYFC0003"
+ #define RTW89_FACTORY_MIN_LEN		0x11c
++#define RTW89_FACTORY_TEXT_MAX		1024
+ 
+ #define RTW89_FACTORY_CAL_OFF_GAIN	0x08
+ #define RTW89_FACTORY_CAL_OFF_THERM	0x0d
+@@ -19,6 +22,178 @@
+ #define RTW89_FACTORY_CAL_OFF_DIFF	0x48
+ #define RTW89_FACTORY_CAL_OFF_BW_DIFF	0xac
+ 
++static int rtw89_factory_hex_nibble(char c)
++{
++	if (c >= '0' && c <= '9')
++		return c - '0';
++	if (c >= 'a' && c <= 'f')
++		return c - 'a' + 10;
++	if (c >= 'A' && c <= 'F')
++		return c - 'A' + 10;
++	return -1;
++}
++
++static bool rtw89_factory_parse_text_u8(const char *buf, const char *key, u8 *val)
++{
++	size_t klen = strlen(key);
++	const char *p = buf;
++
++	while (*p) {
++		if (!strncmp(p, key, klen) && p[klen] == '=') {
++			const char *s = p + klen + 1;
++			u32 v = 0;
++			int base = 10;
++
++			if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
++				base = 16;
++				s += 2;
++			}
++			if (!*s)
++				return false;
++
++			for (; *s && *s != '\n'; s++) {
++				int d;
++
++				if (base == 16)
++					d = rtw89_factory_hex_nibble(*s);
++				else
++					d = (*s >= '0' && *s <= '9') ? *s - '0' : -1;
++				if (d < 0)
++					break;
++				v = v * base + d;
++				if (v > 0xff)
++					return false;
++			}
++			*val = v;
++			return true;
++		}
++		p = strchr(p, '\n');
++		if (!p)
++			break;
++		p++;
++	}
++
++	return false;
++}
++
++static bool rtw89_factory_parse_text_hex(const char *buf, const char *key,
++					u8 *out, size_t count)
++{
++	size_t klen = strlen(key), i;
++	const char *p = buf;
++
++	while (*p) {
++		if (!strncmp(p, key, klen) && p[klen] == '=') {
++			const char *s = p + klen + 1;
++
++			for (i = 0; i < count; i++) {
++				int hi = rtw89_factory_hex_nibble(s[2 * i]);
++				int lo = rtw89_factory_hex_nibble(s[2 * i + 1]);
++
++				if (hi < 0 || lo < 0)
++					return false;
++				out[i] = (hi << 4) | lo;
++			}
++			return true;
++		}
++		p = strchr(p, '\n');
++		if (!p)
++			break;
++		p++;
++	}
++
++	return false;
++}
++
++/*
++ * MSG2600E factory Wi-Fi data uses an ASCII format rather than the TYFC0003
++ * binary blob.  Both radios have their own 256 KiB block in the wifidata
++ * partition; the 2.4 GHz block contains the 2G_* keys and the 5 GHz block
++ * contains the 5G_* keys.
++ */
++static void rtw89_factory_parse_text(struct rtw89_factory_cal *cal,
++				     const u8 *blk, size_t len)
++{
++	static const char * const gain_keys[] = {
++		"2G_rx_gain_cck",
++		"2G_rx_gain_ofdm",
++		"5G_rx_gain_low",
++		"5G_rx_gain_mid",
++		"5G_rx_gain_high",
++	};
++	char buf[RTW89_FACTORY_TEXT_MAX];
++	u8 tmp[RTW89_FACTORY_TSSI_MCS_5G_NUM];
++	u8 gain_raw, v;
++	size_t i, n;
++
++	n = min(len, sizeof(buf) - 1);
++	for (i = 0; i < n && blk[i] != 0xff && blk[i] != '\0'; i++)
++		buf[i] = blk[i];
++	buf[i] = '\0';
++
++	if (strncmp(buf, "xcap=", 5) != 0)
++		return;
++
++	cal->valid = true;
++	cal->gain_valid = false;
++	cal->tssi_valid = false;
++	cal->xtal = 0xff;
++	memset(cal->thermal, 0xff, sizeof(cal->thermal));
++
++	if (rtw89_factory_parse_text_u8(buf, "xcap", &v))
++		cal->xtal = v;
++	if (rtw89_factory_parse_text_u8(buf, "thermalA", &v))
++		cal->thermal[RF_PATH_A] = v;
++	if (rtw89_factory_parse_text_u8(buf, "thermalB", &v))
++		cal->thermal[RF_PATH_B] = v;
++
++	for (i = 0; i < ARRAY_SIZE(gain_keys); i++) {
++		if (!rtw89_factory_parse_text_u8(buf, gain_keys[i], &gain_raw))
++			continue;
++
++		cal->gain_valid = true;
++		cal->gain_offset[RF_PATH_A][i] =
++			sign_extend32(u8_get_bits(gain_raw, GENMASK(7, 4)), 3);
++		cal->gain_offset[RF_PATH_B][i] =
++			sign_extend32(u8_get_bits(gain_raw, GENMASK(3, 0)), 3);
++	}
++
++	if (rtw89_factory_parse_text_hex(buf, "2G_cck_tssi_A", tmp,
++					 RTW89_FACTORY_TSSI_CCK_NUM)) {
++		memcpy(cal->tssi_cck[RF_PATH_A], tmp, RTW89_FACTORY_TSSI_CCK_NUM);
++		cal->tssi_valid = true;
++	}
++	if (rtw89_factory_parse_text_hex(buf, "2G_cck_tssi_B", tmp,
++					 RTW89_FACTORY_TSSI_CCK_NUM)) {
++		memcpy(cal->tssi_cck[RF_PATH_B], tmp, RTW89_FACTORY_TSSI_CCK_NUM);
++		cal->tssi_valid = true;
++	}
++	if (rtw89_factory_parse_text_hex(buf, "2G_bw40_1s_tssi_A", tmp,
++					 RTW89_FACTORY_TSSI_MCS_2G_NUM)) {
++		memcpy(cal->tssi_mcs_2g[RF_PATH_A], tmp,
++		       RTW89_FACTORY_TSSI_MCS_2G_NUM);
++		cal->tssi_valid = true;
++	}
++	if (rtw89_factory_parse_text_hex(buf, "2G_bw40_1s_tssi_B", tmp,
++					 RTW89_FACTORY_TSSI_MCS_2G_NUM)) {
++		memcpy(cal->tssi_mcs_2g[RF_PATH_B], tmp,
++		       RTW89_FACTORY_TSSI_MCS_2G_NUM);
++		cal->tssi_valid = true;
++	}
++	if (rtw89_factory_parse_text_hex(buf, "5G_bw40_1s_tssi_A", tmp,
++					 RTW89_FACTORY_TSSI_MCS_5G_NUM)) {
++		memcpy(cal->tssi_mcs_5g[RF_PATH_A], tmp,
++		       RTW89_FACTORY_TSSI_MCS_5G_NUM);
++		cal->tssi_valid = true;
++	}
++	if (rtw89_factory_parse_text_hex(buf, "5G_bw40_1s_tssi_B", tmp,
++					 RTW89_FACTORY_TSSI_MCS_5G_NUM)) {
++		memcpy(cal->tssi_mcs_5g[RF_PATH_B], tmp,
++		       RTW89_FACTORY_TSSI_MCS_5G_NUM);
++		cal->tssi_valid = true;
++	}
++}
++
+ static int rtw89_factory_nvmem_read(struct rtw89_dev *rtwdev, const char *name,
+ 				    u8 **buf, size_t *len)
+ {
+@@ -45,8 +220,10 @@
+ 	u32 i, j, ofst;
+ 
+ 	if (len < RTW89_FACTORY_MIN_LEN ||
+-	    memcmp(blk, RTW89_FACTORY_MAGIC, 8) != 0)
++	    memcmp(blk, RTW89_FACTORY_MAGIC, 8) != 0) {
++		rtw89_factory_parse_text(cal, blk, len);
+ 		return;
++	}
+ 
+ 	cal->valid = true;
+ 
+@@ -97,6 +274,20 @@
+ 		}
+ }
+ 
++static const char *rtw89_factory_fw_name(struct rtw89_dev *rtwdev)
++{
++	const char *compat;
++
++	if (device_property_read_string(rtwdev->dev, "compatible", &compat))
++		return NULL;
++	if (strstr(compat, "pci10ec,0192"))
++		return "rtw89/msg2600e_cal_2g.bin";
++	if (strstr(compat, "pci10ec,c852"))
++		return "rtw89/msg2600e_cal_5g.bin";
++
++	return NULL;
++}
++
+ struct rtw89_factory_cal *rtw89_factory_cal_get(struct rtw89_dev *rtwdev)
+ {
+ 	struct rtw89_factory_cal *cal = rtwdev->factory_cal;
+@@ -118,11 +309,32 @@
+ 
+ 	rtwdev->factory_cal = cal;
+ 
+-	if (ret)
+-		return NULL;
++	if (!ret) {
++		rtw89_factory_parse_radio(cal, buf, len);
++		kfree(buf);
++	}
++
++	if (!cal->valid) {
++		const char *name = rtw89_factory_fw_name(rtwdev);
++		const struct firmware *fw;
++
++		if (name && !request_firmware(&fw, name, rtwdev->dev)) {
++			rtw89_factory_parse_radio(cal, fw->data, fw->size);
++			release_firmware(fw);
++		}
++	}
++
++	/* Keep a valid MAC even when no calibration blob is installed, so the
++	 * radio can probe with its default RF tables while debugging.
++	 */
++	if (!cal->valid) {
++		cal->valid = true;
++		cal->xtal = 0xff;
++		memset(cal->thermal, 0xff, sizeof(cal->thermal));
++	}
+ 
+-	rtw89_factory_parse_radio(cal, buf, len);
+-	kfree(buf);
++	if (cal->valid && !is_valid_ether_addr(cal->mac))
++		device_get_mac_address(rtwdev->dev, (char *)cal->mac);
+ 
+ 	if (cal->valid)
+ 		rtw89_debug(rtwdev, RTW89_DBG_FW,
+@@ -135,11 +347,57 @@
+ }
+ EXPORT_SYMBOL(rtw89_factory_cal_get);
+ 
++static bool rtw89_factory_fw_u32(struct rtw89_dev *rtwdev, const char *name,
++				 u32 *out)
++{
++	const struct firmware *fw;
++	char buf[16];
++	size_t i = 0, n;
++	u32 val = 0;
++	bool any = false;
++	int base = 10;
++
++	if (request_firmware(&fw, name, rtwdev->dev))
++		return false;
++
++	n = min_t(size_t, fw->size, sizeof(buf) - 1);
++	memcpy(buf, fw->data, n);
++	buf[n] = '\0';
++	release_firmware(fw);
++
++	while (i < n && (buf[i] == ' ' || buf[i] == '\t' ||
++			 buf[i] == '\r' || buf[i] == '\n'))
++		i++;
++	if (i + 1 < n && buf[i] == '0' && (buf[i + 1] == 'x' || buf[i + 1] == 'X')) {
++		base = 16;
++		i += 2;
++	}
++	for (; i < n && buf[i]; i++) {
++		int d;
++
++		if (base == 16)
++			d = rtw89_factory_hex_nibble(buf[i]);
++		else
++			d = (buf[i] >= '0' && buf[i] <= '9') ? buf[i] - '0' : -1;
++		if (d < 0)
++			break;
++		val = val * base + d;
++		any = true;
++	}
++
++	if (!any)
++		return false;
++
++	*out = val;
++	return true;
++}
++
+ void rtw89_factory_fill_rfe(struct rtw89_dev *rtwdev)
+ {
+ 	u32 rfe_type;
+ 
+-	if (!device_property_read_u32(rtwdev->dev, "realtek,rfe-type", &rfe_type))
++	if (rtw89_factory_fw_u32(rtwdev, "rtw89/msg2600e_rfe.bin", &rfe_type) ||
++	    !device_property_read_u32(rtwdev->dev, "realtek,rfe-type", &rfe_type))
+ 		rtwdev->efuse.rfe_type = rfe_type;
+ }
+ EXPORT_SYMBOL(rtw89_factory_fill_rfe);

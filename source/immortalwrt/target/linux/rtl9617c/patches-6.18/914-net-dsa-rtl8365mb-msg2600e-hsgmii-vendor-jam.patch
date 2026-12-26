@@ -1,0 +1,36 @@
+From: MSG2600E bring-up
+Subject: [PATCH] net: dsa: rtl8365mb: use the vendor HSGMII SerDes jam values
+
+The RTL8367SB uplink on this board runs HSGMII at 2.5G: the stock firmware
+prints "ca_ni_global_reset: Port 4 connect to HSGMII" followed by "Do
+external RESET for RTL8367SB HSGMII mode....".
+
+Disassembly of the stock rtl8367.ko shows that rtl8367c_setAsicPortExtMode()
+takes the "mode == 10" (HSGMII) branch to the nine-entry table kept at
+.rodata 0x2168:
+
+    0x82F1 -> 0x0500    0x9728 -> 0x0504    0x0F80 -> 0x0001
+    0xF195 -> 0x0501    0x9D85 -> 0x0423    0x83F2 -> 0x002E
+    0x31A2 -> 0x0502    0xD810 -> 0x0424
+    0x796C -> 0x0503
+
+The mainline table differs in two entries: it carries 0x82F0 for 0x0500 and
+0x7960 for 0x0503.  0x0500/0x0503 are the SerDes CDR/CMU tuning values of
+SDS page 0x28, so with the mainline values the 2.5G link never comes up even
+though both ends report a forced link.
+
+Use the values that this device's own firmware programs.
+
+--- a/drivers/net/dsa/realtek/rtl8365mb_main.c
++++ b/drivers/net/dsa/realtek/rtl8365mb_main.c
+@@ -658,8 +658,8 @@
+  * rtl8365mb_sds_probe_option().
+  */
+ static const struct rtl8365mb_jam_tbl_entry rtl8365mb_sds_jam_hsgmii[] = {
+-	{ 0x0500, 0x82F0 }, { 0x0501, 0xF195 }, { 0x0502, 0x31A2 },
+-	{ 0x0503, 0x7960 }, { 0x0504, 0x9728 }, { 0x0423, 0x9D85 },
++	{ 0x0500, 0x82F1 }, { 0x0501, 0xF195 }, { 0x0502, 0x31A2 },
++	{ 0x0503, 0x796C }, { 0x0504, 0x9728 }, { 0x0423, 0x9D85 },
+ 	{ 0x0424, 0xD810 }, { 0x0001, 0x0F80 }, { 0x002E, 0x83F2 },
+ };
+ 

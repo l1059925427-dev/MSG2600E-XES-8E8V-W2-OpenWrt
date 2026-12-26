@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Raisecom MSG2600E-XES-8E8V-W2, RTL9617CVW (Taurus).
+ *
+ * USB-boot development device tree: UART console, DRAM, firmware
+ * reservations, the four GE PHYs on NI ports 0..3, USB3 host and the
+ * SPI-NAND with the vendor raw partition layout.
+ */
+
+/dts-v1/;
+
+#include "rtk-taurus.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	model = "Raisecom MSG2600E-XES-8E8V-W2";
+	compatible = "raisecom,msg2600e-xes-8e8v-w2", "realtek,rtl9617c";
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	/* Port LEDs are wired to GPIO bank0 (values from the stock DTB). */
+	leds {
+		compatible = "gpio-leds";
+
+		led_ephy0: led-0 {
+			label = "led_ephy0";
+			gpios = <&gpio_bank0 7 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "netdev";
+			trigger-sources = <&lan1_port>;
+		};
+
+		led_ephy1: led-1 {
+			label = "led_ephy1";
+			gpios = <&gpio_bank0 3 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "netdev";
+			trigger-sources = <&lan2_port>;
+		};
+
+		led_ephy2: led-2 {
+			label = "led_ephy2";
+			gpios = <&gpio_bank0 1 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "netdev";
+			trigger-sources = <&lan3_port>;
+		};
+
+		led_ephy3: led-3 {
+			label = "led_ephy3";
+			gpios = <&gpio_bank0 0 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "netdev";
+			trigger-sources = <&lan4_port>;
+		};
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		bootargs = "earlycon console=ttyS0,115200n8 loglevel=7 clk_ignore_unused";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0 0 0 0x40000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		tz-smc@eeff000 {
+			reg = <0 0x0eeff000 0 0x1000>;
+			no-map;
+		};
+		ramoops@ff80000 {
+			compatible = "ramoops";
+			reg = <0 0x0ff80000 0 0x40000>;
+			record-size = <0x10000>;
+			console-size = <0x10000>;
+			pmsg-size = <0x10000>;
+		};
+		tz@ffc0000 {
+			reg = <0 0x0ffc0000 0 0x40000>;
+		};
+	};
+};
+
+&uart0 {
+	status = "okay";
+};
+
+/* Vendor boot log: RTL8211 at MDIO 1..4 attached to NI ports 0..3. */
+&mdio {
+	status = "okay";
+
+	phy1: ethernet-phy@1 {
+		reg = <1>;
+	};
+	phy2: ethernet-phy@2 {
+		reg = <2>;
+	};
+	phy3: ethernet-phy@3 {
+		reg = <3>;
+	};
+	phy4: ethernet-phy@4 {
+		reg = <4>;
+	};
+
+	/* RTL8367SB/RTL8367S switch at MDIO 0x1d, CPU port via HSGMII. */
+	switch@1d {
+		compatible = "realtek,rtl8365mb";
+		reg = <0x1d>;
+		dsa,member = <0 0>;
+
+		mdio {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			sw_phy0: ethernet-phy@0 {
+				reg = <0>;
+			};
+			sw_phy1: ethernet-phy@1 {
+				reg = <1>;
+			};
+			sw_phy2: ethernet-phy@2 {
+				reg = <2>;
+			};
+			sw_phy3: ethernet-phy@3 {
+				reg = <3>;
+			};
+		};
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+				label = "lan5";
+				phy-handle = <&sw_phy0>;
+			};
+			port@1 {
+				reg = <1>;
+				label = "lan6";
+				phy-handle = <&sw_phy1>;
+			};
+			port@2 {
+				reg = <2>;
+				label = "lan7";
+				phy-handle = <&sw_phy2>;
+			};
+			port@3 {
+				reg = <3>;
+				label = "lan8";
+				phy-handle = <&sw_phy3>;
+			};
+			port@6 {
+				reg = <6>;
+				label = "cpu";
+				ethernet = <&lan5_port>;
+				phy-mode = "sgmii";
+				fixed-link {
+					speed = <1000>;
+					full-duplex;
+					pause;
+				};
+			};
+		};
+	};
+};
+
+&ni {
+	status = "okay";
+	realtek,wifi-wfo-radios = <2>;
+
+	ethernet-ports {
+		lan1_port: port@0 {
+			reg = <0>;
+			label = "lan1";
+			phy-mode = "internal";
+			phy-handle = <&phy1>;
+		};
+		lan2_port: port@1 {
+			reg = <1>;
+			label = "lan2";
+			phy-mode = "internal";
+			phy-handle = <&phy2>;
+		};
+		lan3_port: port@2 {
+			reg = <2>;
+			label = "lan3";
+			phy-mode = "internal";
+			phy-handle = <&phy3>;
+		};
+		lan4_port: port@3 {
+			reg = <3>;
+			label = "lan4";
+			phy-mode = "internal";
+			phy-handle = <&phy4>;
+		};
+		lan5_port: port@4 {
+			reg = <4>;
+			label = "lan5_cpu";
+			/*
+			 * NI port 4 is the fifth GE MAC.  The RTL8367SB ext port only
+			 * supports SGMII (rtl8367c_setAsicPortExtMode() rejects HSGMII
+			 * for this ext interface), so the uplink runs 1G SGMII, which is
+			 * the vendor's __p4_sds_mode_set(SGMII, 1G) sequence: lane mux =
+			 * 1, 1G analog patch bank 0x200, PCS mode0=0x02 / ability
+			 * 0x14002.
+			 */
+			phy-mode = "sgmii";
+			phys = <&serdes>;
+			fixed-link {
+				speed = <1000>;
+				full-duplex;
+				pause;
+			};
+		};
+	};
+};
+
+&usb_hsphy {
+	status = "okay";
+};
+
+&usb_ssphy {
+	status = "okay";
+};
+
+&usb3 {
+	status = "okay";
+};
+
+&qspi {
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		spi-tx-bus-width = <1>;
+		spi-rx-bus-width = <4>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x0 0x200000>;
+				read-only;
+			};
+			partition@200000 {
+				label = "env";
+				reg = <0x200000 0x40000>;
+			};
+			partition@240000 {
+				label = "env2";
+				reg = <0x240000 0x40000>;
+			};
+			partition@300000 {
+				label = "pondata";
+				reg = <0x300000 0x1000000>;
+			};
+			partition@1300000 {
+				label = "kernel0";
+				reg = <0x1300000 0x1000000>;
+			};
+			partition@2300000 {
+				label = "rootfs0";
+				reg = <0x2300000 0x7800000>;
+			};
+			partition@9b00000 {
+				label = "kernel1";
+				reg = <0x9b00000 0x1000000>;
+			};
+			partition@ab00000 {
+				label = "rootfs1";
+				reg = <0xab00000 0x7800000>;
+			};
+			partition@12300000 {
+				label = "wifidata";
+				reg = <0x12300000 0x100000>;
+
+				nvmem-layout {
+					compatible = "fixed-layout";
+					#address-cells = <1>;
+					#size-cells = <1>;
+
+					wifi_cal_2g: wifi-calibration@0 {
+						reg = <0x0 0x1000>;
+					};
+
+					wifi_cal_5g: wifi-calibration@40000 {
+						reg = <0x40000 0x1000>;
+					};
+				};
+			};
+			partition@12400000 {
+				label = "config";
+				reg = <0x12400000 0x4000000>;
+			};
+			partition@16400000 {
+				label = "fwk1";
+				reg = <0x16400000 0x3000000>;
+			};
+			partition@19400000 {
+				label = "fwk2";
+				reg = <0x19400000 0x1400000>;
+			};
+			partition@1a800000 {
+				label = "app";
+				reg = <0x1a800000 0x5000000>;
+			};
+			partition@1f800000 {
+				label = "reserve";
+				reg = <0x1f800000 0x800000>;
+				read-only;
+			};
+		};
+	};
+};
+
+/* The stock firmware keeps the GPIO controller enabled for the port LEDs. */
+&gpio0 {
+	status = "okay";
+};
+
+/* S3 SerDes lane for NI port 4 (RTL8367SB SGMII uplink).
+ * phy-taurus-serdes carries the whole vendor S3 sequence: lane mux,
+ * dphy reset pulse, the 1G analog patch table at 0xF433B2xx, the PCS
+ * (mode 0x02 / spd 0x2 / ability 0x14002) and the S3 analog power bits.
+ */
+&serdes {
+	status = "okay";
+};
+
+/* Wi-Fi PCIe radios. GPIO numbers come from the stock MSG2600E DTB:
+ * pcie0 (5 GHz RTL8852CE) reset on bank3 pin5, pcie1 (2.4 GHz RTL8192XBE)
+ * reset on bank3 pin6, both active low. RFE 54 is the external-FEM table set.
+ */
+&pcie0 {
+        reset-gpios = <&gpio_bank3 5 GPIO_ACTIVE_LOW>;
+        irq-affinity = <1>;
+        status = "okay";
+};
+
+&pcie0_port {
+        wifi5g: wifi@0,0 {
+                compatible = "pci10ec,c852";
+                reg = <0x0000 0 0 0 0>;
+                realtek,ap-firmware;
+                realtek,rfe-type = <54>;
+                ieee80211-freq-limit = <5150000 5900000>;
+                nvmem-cells = <&wifi_cal_5g>;
+                nvmem-cell-names = "wifi-calibration";
+                mac-address = [e4 c7 70 00 40 6d];
+        };
+};
+
+&pcie1 {
+        reset-gpios = <&gpio_bank3 6 GPIO_ACTIVE_LOW>;
+        irq-affinity = <2>;
+        status = "okay";
+};
+
+&pcie1_port {
+        wifi2g: wifi@0,0 {
+                compatible = "pci10ec,0192";
+                reg = <0x0000 0 0 0 0>;
+                realtek,rfe-type = <54>;
+                nvmem-cells = <&wifi_cal_2g>;
+                nvmem-cell-names = "wifi-calibration";
+                mac-address = [e4 c7 70 00 40 6c];
+        };
+};

@@ -1,0 +1,40 @@
+From: MSG2600E bring-up
+Subject: [PATCH] net: dsa: rtl8365mb: enable SGMII in-band autonegotiation
+
+The stock firmware log for the RTL8367SB uplink is
+
+    rtl8367: Setting Serdes
+    (then) rtksw_port_sgmiiNway_set / rtksw_port_macForceLinkExt_set
+
+i.e. the vendor driver leaves SGMII in-band autonegotiation enabled on the
+CPU port and only forces the external MAC.  The mainline driver clears
+SDS_REG_NWAY bit 9 and forces the link parameters from pcs_link_up(), which
+makes both ends report a link while nothing is framed correctly on the
+wire (the NI MAC counts received frames but rejects every one of them, and
+the switch counts no ingress at all).
+
+Keep the autonegotiation enable bit set together with the restart bit.
+
+--- a/drivers/net/dsa/realtek/rtl8365mb_main.c
++++ b/drivers/net/dsa/realtek/rtl8365mb_main.c
+@@ -1407,15 +1407,16 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	/* Keep SGMII in-band autonegotiation disabled: the link parameters are
+-	 * forced from rtl8365mb_pcs_link_up() instead.
++	/* Keep SGMII in-band autonegotiation enabled, like the vendor driver
++	 * does through rtksw_port_sgmiiNway_set().  With both ends forced the
++	 * link comes up on both sides but no frame is framed correctly on the
++	 * wire.
+ 	 */
+ 	ret = rtl8365mb_sds_read(priv, RTL8365MB_SDS_REG_NWAY, &val);
+ 	if (ret)
+ 		return ret;
+ 
+-	val &= ~RTL8365MB_SDS_NWAY_EN_MASK;
+-	val |= RTL8365MB_SDS_NWAY_RESTART_MASK;
++	val |= RTL8365MB_SDS_NWAY_EN_MASK | RTL8365MB_SDS_NWAY_RESTART_MASK;
+ 
+ 	return rtl8365mb_sds_write(priv, RTL8365MB_SDS_REG_NWAY, val);
+ }

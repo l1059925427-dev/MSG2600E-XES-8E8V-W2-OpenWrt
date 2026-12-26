@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0+
+if TARGET_RAISECOM_MSG2600E
+
+config SYS_BOARD
+	default "msg2600e"
+
+config SYS_VENDOR
+	default "raisecom"
+
+endif

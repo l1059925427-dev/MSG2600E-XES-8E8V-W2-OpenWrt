@@ -1,0 +1,227 @@
+From: MSG2600E bring-up
+Subject: [PATCH] net: dsa: rtl8365mb: use 8021Q DSA trunk tags / RDP CPU tag + DSA VLAN support
+
+--- a/drivers/net/dsa/realtek/rtl8365mb_main.c
++++ b/drivers/net/dsa/realtek/rtl8365mb_main.c
+@@ -93,6 +93,7 @@
+ 
+ #include <linux/bitfield.h>
+ #include <linux/bitops.h>
++#include <linux/dsa/8021q.h>
+ #include <linux/interrupt.h>
+ #include <linux/irqdomain.h>
+ #include <linux/mii.h>
+@@ -869,6 +870,7 @@
+ 	struct rtl8365mb_port ports[RTL8365MB_MAX_NUM_PORTS];
+ 	struct phylink_pcs pcs;
+ 	bool sds_supported;
++	bool special_vlan;
+ };
+ 
+ #define pcs_to_rtl8365mb(_pcs) container_of((_pcs), struct rtl8365mb, pcs)
+@@ -2076,10 +2078,14 @@
+ 	enum rtl8365mb_frame_ingress accepted_frame, prev_accepted_frame;
+ 	enum rtl8365mb_vlan_egress_mode mode;
+ 	struct realtek_priv *priv = ds->priv;
++	struct rtl8365mb *mb = priv->chip_data;
+ 	u32 configured_ports = 0;
+ 	struct dsa_port *dp;
+ 	u16 pvid_vid;
+ 	int ret;
++
++	if (mb->special_vlan)
++		return 0;
+ 
+ 	dev_dbg(priv->dev, "port %d: %s VLAN filtering\n", port,
+ 		vlan_filtering ? "enable" : "disable");
+@@ -2187,7 +2193,11 @@
+ 	bool pvid = !!(vlan->flags & BRIDGE_VLAN_INFO_PVID);
+ 	u16 pvid_vid;
+ 	struct realtek_priv *priv = ds->priv;
++	struct rtl8365mb *mb = priv->chip_data;
+ 	int ret;
++
++	if (mb->special_vlan)
++		return 0;
+ 
+ 	dev_dbg(priv->dev, "add VLAN %d on port %d, %s, %s\n",
+ 		vlan->vid, port, untagged ? "untagged" : "tagged",
+@@ -2248,7 +2258,11 @@
+ 	bool untagged = !!(vlan->flags & BRIDGE_VLAN_INFO_UNTAGGED);
+ 	bool pvid = !!(vlan->flags & BRIDGE_VLAN_INFO_PVID);
+ 	struct realtek_priv *priv = ds->priv;
++	struct rtl8365mb *mb = priv->chip_data;
+ 	int ret;
++
++	if (mb->special_vlan)
++		return 0;
+ 
+ 	dev_dbg(priv->dev, "del VLAN %d on port %d, %s, %s\n",
+ 		vlan->vid, port, untagged ? "untagged" : "tagged",
+@@ -3139,6 +3153,9 @@
+ 		return -EPROTONOSUPPORT;
+ 	}
+ 
++	if (mb->special_vlan)
++		return 0;
++
+ 	return rtl8365mb_cpu_config(priv);
+ }
+ 
+@@ -3186,6 +3203,68 @@
+ 	return regmap_read_poll_timeout(priv->map, RTL8365MB_CHIP_RESET_REG, val,
+ 					!(val & RTL8365MB_CHIP_RESET_HW_MASK),
+ 					20000, 1e6);
++}
++
++/*
++ * Put the CPU port in plain 802.1Q trunk mode:
++ *  - port p (0..3, lan5..lan8) uses its DSA 8021q standalone VID as PVID and
++ *    is an untagged member of that VID;
++ *  - the CPU extension port is a tagged member of every per-port VID;
++ *  - the legacy 8-byte Realtek CPU tag is disabled, the DSA tagger carries
++ *    the port number in the 802.1Q VID instead.
++ * This makes switch-tagged frames look like ordinary VLAN-tagged packets to
++ * the L3FE hardware forwarding engine.
++ */
++static int rtl8365mb_special_vlan_setup(struct dsa_switch *ds)
++{
++	struct realtek_priv *priv = ds->priv;
++	struct rtl8365mb *mb = priv->chip_data;
++	struct dsa_port *dp, *dp2;
++	int p, ret;
++
++	ret = regmap_update_bits(priv->map, RTL8365MB_CPU_CTRL_REG,
++				 RTL8365MB_CPU_CTRL_EN_MASK, 0);
++	if (ret)
++		return ret;
++
++	dsa_switch_for_each_available_port(dp, ds) {
++		int port = dp->index;
++
++		ret = rtl8365mb_port_set_vlan_egress_mode(
++			priv, port, RTL8365MB_VLAN_EGRESS_MODE_ORIGINAL);
++		if (ret)
++			return ret;
++		ret = rtl8365mb_port_set_ingress_filtering(priv, port, true);
++		if (ret)
++			return ret;
++		dsa_switch_for_each_available_port(dp2, ds) {
++			ret = rtl8365mb_port_set_transparent(
++				priv, port, dp2->index, false);
++			if (ret)
++				return ret;
++		}
++	}
++
++	mutex_lock(&priv->vlan_lock);
++	for (p = 0; p < 4; p++) {
++		u16 vid = (3U << 10) | ((ds->index & 0x7) << 6) | p;
++
++		ret = rtl8365mb_vlan_4k_entry_set(ds, vid, BIT(p) | BIT(6),
++						  BIT(p));
++		if (ret) {
++			mutex_unlock(&priv->vlan_lock);
++			return ret;
++		}
++		ret = rtl8365mb_vlan_pvid_port_set(ds, p, vid, NULL);
++		if (ret) {
++			mutex_unlock(&priv->vlan_lock);
++			return ret;
++		}
++	}
++	mutex_unlock(&priv->vlan_lock);
++
++	mb->special_vlan = true;
++	return 0;
+ }
+ 
+ static int rtl8365mb_setup(struct dsa_switch *ds)
+@@ -3364,6 +3443,10 @@
+ 
+ 	/* Set up VLAN */
+ 	ret = rtl8365mb_vlan_setup(ds);
++	if (ret)
++		goto out_teardown_irq;
++
++	ret = rtl8365mb_special_vlan_setup(ds);
+ 	if (ret)
+ 		goto out_teardown_irq;
+ 
+
+--- a/net/dsa/tag_rtl8_4.c
++++ b/net/dsa/tag_rtl8_4.c
+@@ -78,9 +78,12 @@
+ 
+ #include <linux/bitfield.h>
+ #include <linux/bits.h>
++#include <linux/dsa/8021q.h>
+ #include <linux/etherdevice.h>
++#include <linux/if_vlan.h>
+ 
+ #include "tag.h"
++#include "tag_8021q.h"
+ 
+ /* Protocols supported:
+  *
+@@ -129,13 +132,16 @@
+ static struct sk_buff *rtl8_4_tag_xmit(struct sk_buff *skb,
+ 				       struct net_device *dev)
+ {
+-	skb_push(skb, RTL8_4_TAG_LEN);
+-
+-	dsa_alloc_etype_header(skb, RTL8_4_TAG_LEN);
+-
+-	rtl8_4_write_tag(skb, dev, dsa_etype_header_pos_tx(skb));
+-
+-	return skb;
++	struct dsa_port *dp = dsa_user_to_port(dev);
++	u16 tx_vid = dsa_tag_8021q_standalone_vid(dp);
++	u16 queue_mapping = skb_get_queue_mapping(skb);
++	u8 pcp = netdev_txq_to_tc(dev, queue_mapping);
++
++	/* The switch CPU port is a plain 802.1Q trunk in this configuration:
++	 * the port number is carried in a DSA 8021q VLAN tag.
++	 */
++	return dsa_8021q_xmit(skb, dev, ETH_P_8021Q,
++			      (pcp << VLAN_PRIO_SHIFT) | tx_vid);
+ }
+ 
+ static struct sk_buff *rtl8_4t_tag_xmit(struct sk_buff *skb,
+@@ -202,16 +208,15 @@
+ static struct sk_buff *rtl8_4_tag_rcv(struct sk_buff *skb,
+ 				      struct net_device *dev)
+ {
+-	if (unlikely(!pskb_may_pull(skb, RTL8_4_TAG_LEN)))
+-		return NULL;
+-
+-	if (unlikely(rtl8_4_read_tag(skb, dev, dsa_etype_header_pos_rx(skb))))
+-		return NULL;
+-
+-	/* Remove tag and recalculate checksum */
+-	skb_pull_rcsum(skb, RTL8_4_TAG_LEN);
+-
+-	dsa_strip_etype_header(skb, RTL8_4_TAG_LEN);
++	int src_port = -1, switch_id = -1, vbid = -1, vid = -1;
++
++	dsa_8021q_rcv(skb, &src_port, &switch_id, &vbid, &vid);
++	skb->dev = dsa_tag_8021q_find_user(dev, src_port, switch_id, vid,
++					   vbid);
++	if (!skb->dev)
++		return NULL;
++
++	dsa_default_offload_fwd_mark(skb);
+ 
+ 	return skb;
+ }
+@@ -237,7 +242,8 @@
+ 	.proto = DSA_TAG_PROTO_RTL8_4,
+ 	.xmit = rtl8_4_tag_xmit,
+ 	.rcv = rtl8_4_tag_rcv,
+-	.needed_headroom = RTL8_4_TAG_LEN,
++	.needed_headroom = VLAN_HLEN,
++	.promisc_on_conduit = true,
+ };
+ 
+ DSA_TAG_DRIVER(rtl8_4_netdev_ops);
+

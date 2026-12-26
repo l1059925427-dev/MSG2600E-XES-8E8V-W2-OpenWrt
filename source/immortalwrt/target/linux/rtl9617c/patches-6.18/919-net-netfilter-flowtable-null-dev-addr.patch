@@ -1,0 +1,47 @@
+From: MSG2600E bring-up
+Subject: [PATCH] net: netfilter: nf_flow_table: tolerate net_device without dev_addr
+
+Hardware flowtable offload (flowtable ... flags offload) calls
+nft_is_valid_ether_device() on the output of dev_fill_forward_path().
+On this bridge + DSA setup one of the devices in the forward path has
+dev->dev_addr == NULL, which crashed in is_valid_ether_addr() during the
+very first forwarded flow (NULL pointer dereference in
+nft_is_valid_ether_device, reported as nf_flow_offload_ip_hook+0x690).
+
+Guard dev_addr before dereferencing it and log the device name so the
+path can be traced. Also skip the h_source copy when dev_addr is absent.
+
+--- a/net/netfilter/nf_flow_table_path.c
++++ b/net/netfilter/nf_flow_table_path.c
+@@ -35,8 +35,13 @@
+ static bool nft_is_valid_ether_device(const struct net_device *dev)
+ {
+-	if (!dev || (dev->flags & IFF_LOOPBACK) || dev->type != ARPHRD_ETHER ||
+-	    dev->addr_len != ETH_ALEN || !is_valid_ether_addr(dev->dev_addr))
+-		return false;
++	if (!dev || !dev->dev_addr || (dev->flags & IFF_LOOPBACK) ||
++	    dev->type != ARPHRD_ETHER || dev->addr_len != ETH_ALEN ||
++	    !is_valid_ether_addr(dev->dev_addr)) {
++		if (dev && !dev->dev_addr)
++			pr_warn_ratelimited("nft_flow: %s has NULL dev_addr\n",
++					    dev->name);
++		return false;
++	}
+ 
+ 	return true;
+ }
+@@ -123,5 +128,6 @@
+ 		case DEV_PATH_PPPOE:
+ 			info->indev = path->dev;
+-			if (is_zero_ether_addr(info->h_source))
++			if (is_zero_ether_addr(info->h_source) &&
++			    path->dev->dev_addr)
+ 				memcpy(info->h_source, path->dev->dev_addr, ETH_ALEN);
+ 
+@@ -150,4 +156,5 @@
+ 		case DEV_PATH_BRIDGE:
+-			if (is_zero_ether_addr(info->h_source))
++			if (is_zero_ether_addr(info->h_source) &&
++			    path->dev->dev_addr)
+ 				memcpy(info->h_source, path->dev->dev_addr, ETH_ALEN);
+ 

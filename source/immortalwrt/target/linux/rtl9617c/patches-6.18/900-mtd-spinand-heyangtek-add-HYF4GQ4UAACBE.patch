@@ -1,0 +1,17 @@
+--- a/drivers/mtd/nand/spi/heyangtek.c
++++ b/drivers/mtd/nand/spi/heyangtek.c
+@@ -118,4 +118,14 @@
+ 		     SPINAND_HAS_QE_BIT,
+ 		     SPINAND_ECCINFO(&hyf1gq4_ooblayout,
+ 				     hyf1gq4_ecc_get_status)),
++	SPINAND_INFO("HYF4GQ4UAACBE",
++		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_ADDR, 0xd4),
++		     NAND_MEMORG(1, 4096, 256, 64, 2048, 20, 1, 1, 1),
++		     NAND_ECCREQ(8, 512),
++		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
++					      &write_cache_variants,
++					      &update_cache_variants),
++		     SPINAND_HAS_QE_BIT,
++		     SPINAND_ECCINFO(&hyf1gq4_ooblayout,
++				     hyf1gq4_ecc_get_status)),
+ };

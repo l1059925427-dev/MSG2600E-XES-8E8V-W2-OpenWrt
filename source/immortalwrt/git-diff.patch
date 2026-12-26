@@ -1,0 +1,580 @@
+diff --git a/package/kernel/mac80211/patches/rtl/131-wifi-rtw89-ap-ra-and-txpwr.patch b/package/kernel/mac80211/patches/rtl/131-wifi-rtw89-ap-ra-and-txpwr.patch
+index 094a72c..0d3d959 100644
+--- a/package/kernel/mac80211/patches/rtl/131-wifi-rtw89-ap-ra-and-txpwr.patch
++++ b/package/kernel/mac80211/patches/rtl/131-wifi-rtw89-ap-ra-and-txpwr.patch
+@@ -436,37 +436,6 @@
+  	rtw89_core_set_chip_txpwr(rtwdev);
+  
+  	wiphy_unlock(wiphy);
+---- a/drivers/net/wireless/realtek/rtw89/rtw8192xb_table_ap.c
+-+++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb_table_ap.c
+-@@ -10070,17 +10070,17 @@ const struct rtw89_phy_table rtw89_8192xb_ap_rfe54_radiob_table = {
+- };
+- 
+- static const struct rtw89_txpwr_byrate_cfg rtw89_8192xb_ap_rfe54_txpwr_byrate[] = {
+--	{ 0, 0, 0, 0, 4, 0x64646464, },
+--	{ 0, 0, 1, 0, 4, 0x60646464, },
+--	{ 0, 0, 1, 4, 4, 0x54585c60, },
+--	{ 0, 0, 2, 0, 4, 0x60606060, },
+--	{ 0, 0, 2, 4, 4, 0x5054585c, },
+--	{ 0, 0, 2, 8, 4, 0x48484c50, },
+--	{ 0, 0, 3, 0, 4, 0x60606060, },
+--	{ 0, 1, 2, 0, 4, 0x60606060, },
+--	{ 0, 1, 2, 4, 4, 0x5054585c, },
+--	{ 0, 1, 2, 8, 4, 0x48484c50, },
+--	{ 0, 1, 3, 0, 4, 0x60606060, },
+-+	{ 0, 0, 0, 0, 4, 0x6c6c6c6c, },
+-+	{ 0, 0, 1, 0, 4, 0x68686c6c, },
+-+	{ 0, 0, 1, 4, 4, 0x585c6064, },
+-+	{ 0, 0, 2, 0, 4, 0x64686868, },
+-+	{ 0, 0, 2, 4, 4, 0x54585c60, },
+-+	{ 0, 0, 2, 8, 4, 0x4c4e5054, },
+-+	{ 0, 0, 3, 0, 4, 0x64686868, },
+-+	{ 0, 1, 2, 0, 4, 0x64686868, },
+-+	{ 0, 1, 2, 4, 4, 0x54585c60, },
+-+	{ 0, 1, 2, 8, 4, 0x4c4e5054, },
+-+	{ 0, 1, 3, 0, 4, 0x64686868, },
+- 	{ 0, 0, 4, 1, 4, 0x00000000, },
+- 	{ 0, 0, 4, 0, 1, 0x00000000, },
+- 	{ 1, 0, 1, 0, 4, 0x60646464, },
+ --- a/drivers/net/wireless/realtek/rtw89/rtw8852c_table_ap.c
+ +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_table_ap.c
+ @@ -29807,16 +29807,16 @@ static const struct rtw89_txpwr_byrate_cfg rtw89_8852c_ap_rfe54_txpwr_byrate[] =
+diff --git a/target/linux/rtl9617c/base-files/etc/board.d/02_network b/target/linux/rtl9617c/base-files/etc/board.d/02_network
+index 911eade..1e5447b 100644
+--- a/target/linux/rtl9617c/base-files/etc/board.d/02_network
++++ b/target/linux/rtl9617c/base-files/etc/board.d/02_network
+@@ -23,6 +23,9 @@ rtl9617c_setup_interfaces()
+ 	tianyi,tyfza1-4ge-asic)
+ 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "pon0"
+ 		;;
++	raisecom,msg2600e-xes-8e8v-w2)
++		ucidef_set_interface_lan "lan1 lan2 lan3 lan4"
++	;;
+ 	*)
+ 		echo "Unsupported hardware. Network interfaces not initialized"
+ 		;;
+diff --git a/target/linux/rtl9617c/config-6.18 b/target/linux/rtl9617c/config-6.18
+index f0ee6f1..4ef589c 100644
+--- a/target/linux/rtl9617c/config-6.18
++++ b/target/linux/rtl9617c/config-6.18
+@@ -412,3 +412,16 @@ CONFIG_ZONE_DMA32=y
+ CONFIG_ZSTD_COMMON=y
+ CONFIG_ZSTD_COMPRESS=y
+ CONFIG_ZSTD_DECOMPRESS=y
++CONFIG_EXT4_FS=y
++CONFIG_EXT4_USE_FOR_EXT2=y
++CONFIG_FAT_FS=y
++CONFIG_VFAT_FS=y
++CONFIG_NLS=y
++CONFIG_NLS_CODEPAGE_437=y
++CONFIG_NLS_ISO8859_1=y
++CONFIG_LEDS_TRIGGER_NETDEV=y
++CONFIG_NET_DSA=y
++CONFIG_NET_DSA_REALTEK=y
++CONFIG_NET_DSA_REALTEK_MDIO=y
++CONFIG_NET_DSA_REALTEK_RTL8365MB=y
++CONFIG_NET_DSA_TAG_RTL8_4=y
+diff --git a/target/linux/rtl9617c/dts/rtl9617c-raisecom-msg2600e.dts b/target/linux/rtl9617c/dts/rtl9617c-raisecom-msg2600e.dts
+index ca06f3c..16a7df5 100644
+--- a/target/linux/rtl9617c/dts/rtl9617c-raisecom-msg2600e.dts
++++ b/target/linux/rtl9617c/dts/rtl9617c-raisecom-msg2600e.dts
+@@ -170,6 +170,7 @@
+ 
+ &ni {
+ 	status = "okay";
++	realtek,wifi-wfo-radios = <2>;
+ 
+ 	ethernet-ports {
+ 		lan1_port: port@0 {
+@@ -280,6 +281,20 @@
+ 			partition@12300000 {
+ 				label = "wifidata";
+ 				reg = <0x12300000 0x100000>;
++
++				nvmem-layout {
++					compatible = "fixed-layout";
++					#address-cells = <1>;
++					#size-cells = <1>;
++
++					wifi_cal_2g: wifi-calibration@0 {
++						reg = <0x0 0x1000>;
++					};
++
++					wifi_cal_5g: wifi-calibration@40000 {
++						reg = <0x40000 0x1000>;
++					};
++				};
+ 			};
+ 			partition@12400000 {
+ 				label = "config";
+@@ -319,3 +334,43 @@
+ &serdes {
+ 	status = "okay";
+ };
++
++/* Wi-Fi PCIe radios. GPIO numbers come from the stock MSG2600E DTB:
++ * pcie0 (5 GHz RTL8852CE) reset on bank3 pin5, pcie1 (2.4 GHz RTL8192XBE)
++ * reset on bank3 pin6, both active low. RFE 54 is the external-FEM table set.
++ */
++&pcie0 {
++        reset-gpios = <&gpio_bank3 5 GPIO_ACTIVE_LOW>;
++        irq-affinity = <1>;
++        status = "okay";
++};
++
++&pcie0_port {
++        wifi5g: wifi@0,0 {
++                compatible = "pci10ec,c852";
++                reg = <0x0000 0 0 0 0>;
++                realtek,ap-firmware;
++                realtek,rfe-type = <54>;
++                ieee80211-freq-limit = <5150000 5900000>;
++                nvmem-cells = <&wifi_cal_5g>;
++                nvmem-cell-names = "wifi-calibration";
++                mac-address = [e4 c7 70 00 40 6d];
++        };
++};
++
++&pcie1 {
++        reset-gpios = <&gpio_bank3 6 GPIO_ACTIVE_LOW>;
++        irq-affinity = <2>;
++        status = "okay";
++};
++
++&pcie1_port {
++        wifi2g: wifi@0,0 {
++                compatible = "pci10ec,0192";
++                reg = <0x0000 0 0 0 0>;
++                realtek,rfe-type = <54>;
++                nvmem-cells = <&wifi_cal_2g>;
++                nvmem-cell-names = "wifi-calibration";
++                mac-address = [e4 c7 70 00 40 6c];
++        };
++};
+diff --git a/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/fe/fe_main.c b/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/fe/fe_main.c
+index 7f12a4b..5a5a971 100644
+--- a/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/fe/fe_main.c
++++ b/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/fe/fe_main.c
+@@ -24,11 +24,13 @@
+ #include <net/arp.h>
+ #include <net/cfg80211.h>
+ #include <net/flow_offload.h>
++#include <linux/dsa/8021q.h>
+ #include <net/ip_tunnels.h>
+ #include <net/ndisc.h>
+ #include <net/netevent.h>
+ #include <net/pkt_cls.h>
+ 
++#include "../../../../../../net/dsa/user.h"
+ #include "../ni/ni_te_flow.h"
+ #include "fe_priv.h"
+ #include "fe_cls.h"
+@@ -113,6 +115,57 @@ struct rtl_fe_port *rtl_fe_port_find(struct rtl_fe *fe, struct net_device *netde
+ 	return NULL;
+ }
+ 
++/*
++ * A DSA user port is attached to an external switch behind the conduit port.
++ * Its frames reach the SoC tagged with the DSA 8021q standalone VID of the
++ * user port, so map it onto the conduit FE port plus that trunk VLAN.
++ */
++static bool rtl_fe_ingress_allowed(struct rtl_fe_port *port, u32 ifindex,
++				   u16 *vlan)
++{
++	struct net_device *indev;
++	bool ok = false;
++
++	if (vlan)
++		*vlan = 0;
++	if (ifindex == port->netdev->ifindex)
++		return true;
++
++	rcu_read_lock();
++	indev = dev_get_by_index_rcu(dev_net(port->netdev), ifindex);
++	if (indev && dsa_user_dev_check(indev)) {
++		struct dsa_port *dp = dsa_user_to_port(indev);
++
++		if (dp && dsa_port_to_conduit(dp) == port->netdev) {
++			if (vlan)
++				*vlan = dsa_tag_8021q_standalone_vid(dp);
++			ok = true;
++		}
++	}
++	rcu_read_unlock();
++	return ok;
++}
++
++static struct rtl_fe_port *rtl_fe_resolve_port(struct rtl_fe *fe,
++					       struct net_device *netdev,
++					       u16 *vlan)
++{
++	if (vlan)
++		*vlan = 0;
++	if (!netdev)
++		return NULL;
++	if (dsa_user_dev_check(netdev)) {
++		struct dsa_port *dp = dsa_user_to_port(netdev);
++
++		if (!dp)
++			return NULL;
++		if (vlan)
++			*vlan = dsa_tag_8021q_standalone_vid(dp);
++		return rtl_fe_port_find(fe, dsa_port_to_conduit(dp));
++	}
++	return rtl_fe_port_find(fe, netdev);
++}
++
+ static struct rtl_fe_flow *rtl_fe_flow_find(struct rtl_fe *fe, unsigned long cookie)
+ {
+ 	return rhashtable_lookup_fast(&fe->cookies, &cookie, rtl_fe_flow_params);
+@@ -1848,6 +1901,7 @@ static int rtl_fe_parse_l3(struct rtl_fe_port *port, struct flow_rule *rule,
+ 	__be16 new_sport, new_dport, protocol;
+ 	bool source_changed, destination_changed, cos_set = false, dscp_set = false;
+ 	bool gre = false, has_v4, has_v6;
++	u16 ingress_vlan = 0, output_vlan = 0;
+ 	int i, ret;
+ 
+ 	has_v4 = flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_IPV4_ADDRS);
+@@ -1858,7 +1912,8 @@ static int rtl_fe_parse_l3(struct rtl_fe_port *port, struct flow_rule *rule,
+ 		return -EOPNOTSUPP;
+ 
+ 	flow_rule_match_meta(rule, &meta);
+-	if (meta.key->ingress_ifindex != port->netdev->ifindex)
++	if (!rtl_fe_ingress_allowed(port, meta.key->ingress_ifindex,
++				    &ingress_vlan))
+ 		return -EOPNOTSUPP;
+ 
+ 	flow_rule_match_basic(rule, &basic);
+@@ -1931,6 +1986,15 @@ static int rtl_fe_parse_l3(struct rtl_fe_port *port, struct flow_rule *rule,
+ 	ret = rtl_fe_parse_vlans(rule, data);
+ 	if (ret)
+ 		return ret;
++	if (ingress_vlan) {
++		if (data->vlan_count)
++			return -EOPNOTSUPP;
++		data->vlan[0] = (struct rtl_fe_vlan){
++			.vid = ingress_vlan,
++			.tpid = 1,
++		};
++		data->vlan_count = 1;
++	}
+ 	edit.count = data->vlan_count;
+ 	memcpy(edit.vlan, data->vlan, sizeof(edit.vlan));
+ 
+@@ -2119,7 +2183,7 @@ static int rtl_fe_parse_l3(struct rtl_fe_port *port, struct flow_rule *rule,
+ 		}
+ 	}
+ 
+-	data->output = rtl_fe_port_find(port->fe, output);
++	data->output = rtl_fe_resolve_port(port->fe, output, &output_vlan);
+ 	if (!data->output || data->input == data->output)
+ 		return -EOPNOTSUPP;
+ 	ether_addr_copy(data->destination, eth);
+@@ -2148,6 +2212,23 @@ static int rtl_fe_parse_l3(struct rtl_fe_port *port, struct flow_rule *rule,
+ 	if (data->kind == RTL_FE_RULE_IPV6 &&
+ 	    (source_changed || destination_changed) && !port->fe->napt6_active)
+ 		return -EOPNOTSUPP;
++	if (ingress_vlan || output_vlan) {
++		if (edit.changed)
++			return -EOPNOTSUPP;
++		memset(&edit, 0, sizeof(edit));
++		if (output_vlan) {
++			edit.vlan[0] = (struct rtl_fe_vlan){
++				.vid = output_vlan,
++				.tpid = 1,
++			};
++			edit.known[0] = true;
++			edit.count = 1;
++			edit.changed = true;
++		} else if (ingress_vlan) {
++			/* Strip the external switch trunk tag on egress. */
++			edit.changed = true;
++		}
++	}
+ 	ret = rtl_fe_vlan_edit_done(&edit);
+ 	if (ret)
+ 		return ret;
+@@ -3144,7 +3225,8 @@ static int rtl_fe_block_cb(enum tc_setup_type type, void *type_data, void *priv)
+ 		if (!flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_META))
+ 			return -EOPNOTSUPP;
+ 		flow_rule_match_meta(rule, &meta);
+-		if (meta.key->ingress_ifindex != port->netdev->ifindex)
++		if (!rtl_fe_ingress_allowed(port, meta.key->ingress_ifindex,
++					    NULL))
+ 			return -EOPNOTSUPP;
+ 	} else if (cls->command == FLOW_CLS_DESTROY ||
+ 		   cls->command == FLOW_CLS_STATS) {
+diff --git a/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/ni/ni_port.c b/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/ni/ni_port.c
+index 7ef4f35..467a16f 100644
+--- a/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/ni/ni_port.c
++++ b/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/ni/ni_port.c
+@@ -16,6 +16,7 @@
+ 
+ #define PORT_STATIC_MAC			GENMASK(31, 24)
+ #define PORT_STATIC_SPEED		GENMASK(3, 0)
++#define PORT_STATIC_GIGA_LITE		BIT(19)
+ #define PORT_GLB_10M			BIT(0)
+ #define PORT_GLB_HALF			BIT(1)
+ #define PORT_ENABLE			BIT(0)
+@@ -160,7 +161,7 @@ static int rtl_ni_port_set_interface(struct rtl9617c_ni_port *port,
+ 		return ret;
+ 	port->interface = interface;
+ 
+-	if (port->id == RTL_NI_PORT_P6) {
++	if (!rtl_ni_is_ge(port->id)) {
+ 		rtl_ni_p6_mac_config(port->ni);
+ 		rtl_ni_p6_iface_select(port->ni);
+ 	}
+@@ -293,6 +294,14 @@ static void rtl_ni_mac_link_up(struct phylink_config *config,
+ 	if (rtl_ni_is_ge(port->id)) {
+ 		rtl_ni_rmw(ni, RTL_NI_PORT_STATIC(port->id), PORT_STATIC_SPEED,
+ 			   speed >= SPEED_1000 ? 0 : 1);
++		/* GigaLite: the GE MAC samples its GMII at 2.5G when the SerDes
++		 * runs HiSGMII.  The vendor driver keeps the rest of the MAC
++		 * configuration identical for 1G and 2.5G, so this bit is what
++		 * selects the rate.
++		 */
++		rtl_ni_rmw(ni, RTL_NI_PORT_STATIC(port->id),
++			   PORT_STATIC_GIGA_LITE,
++			   speed > SPEED_1000 ? PORT_STATIC_GIGA_LITE : 0);
+ 		rtl_ni_rmw(ni, RTL_NI_PORT_GLB(port->id),
+ 			   PORT_GLB_10M | PORT_GLB_HALF,
+ 			   (speed == SPEED_10 ? PORT_GLB_10M : 0) |
+@@ -408,7 +417,7 @@ static int rtl_ni_stop(struct net_device *dev)
+ static netdev_tx_t rtl_ni_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ {
+ 	struct rtl9617c_ni_port *port = netdev_priv(dev);
+-	unsigned int egress = rtl_ni_is_ge(port->id) ? port->id : RTL_NI_PORT_P6;
++	unsigned int egress = port->id;
+ 	const struct rtl9617c_ni_frame frame = {
+ 		.header_high = TX_HDR_HIGH,
+ 		.header_low = TX_HDR_LOW(egress) | (skb->priority & 7U),
+diff --git a/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/ni/ni_qm.c b/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/ni/ni_qm.c
+index 1a1438f..2a709f2 100644
+--- a/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/ni/ni_qm.c
++++ b/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/ni/ni_qm.c
+@@ -2103,26 +2103,34 @@ void rtl_ni_qm_stop(struct rtl9617c_ni *ni)
+ 	rtl_ni_rmw(ni, RTL_QM_ES_CTRL, RTL_QM_ES_TX_EN, 0);
+ }
+ 
+-static bool rtl_ni_rx_csum_valid(u32 cmd, const u8 *frame, unsigned int len)
++/*
++ * Validate that the hardware L4 checksum check applied to this frame.
++ * @l3_off is the offset from the start of "frame" to the IPv4 header: the
++ * DSA conduit (external RTL8367SB switch on HSGMII) receives frames with an
++ * 8-byte RTL8_4 tag inserted between the source MAC and the EtherType, so
++ * the IP header sits 8 bytes further in than on a plain port.
++ */
++static bool rtl_ni_rx_csum_valid(u32 cmd, const u8 *frame, unsigned int len,
++				 unsigned int l3_off)
+ {
+ 	const struct iphdr *ip;
+ 	unsigned int total, payload;
+ 	const u8 *l4;
+ 
+-	if ((cmd & QM_CMD_L4_CSUM_ERR) || len < ETH_HLEN + sizeof(*ip) + 8 ||
+-	    get_unaligned_be16(frame + 12) != ETH_P_IP)
++	if ((cmd & QM_CMD_L4_CSUM_ERR) || len < l3_off + sizeof(*ip) + 8 ||
++	    get_unaligned_be16(frame + l3_off - 2) != ETH_P_IP)
+ 		return false;
+ 
+-	ip = (const struct iphdr *)(frame + ETH_HLEN);
+-	if (frame[ETH_HLEN] != 0x45 || (frame[ETH_HLEN + 6] & 0x3f) ||
+-	    frame[ETH_HLEN + 7])
++	ip = (const struct iphdr *)(frame + l3_off);
++	if (frame[l3_off] != 0x45 || (frame[l3_off + 6] & 0x3f) ||
++	    frame[l3_off + 7])
+ 		return false;
+ 
+ 	total = get_unaligned_be16(&ip->tot_len);
+-	if (total < sizeof(*ip) + 8 || total > len - ETH_HLEN)
++	if (total < sizeof(*ip) + 8 || total > len - l3_off)
+ 		return false;
+ 	payload = total - sizeof(*ip);
+-	l4 = frame + ETH_HLEN + sizeof(*ip);
++	l4 = frame + l3_off + sizeof(*ip);
+ 
+ 	switch (ip->protocol) {
+ 	case IPPROTO_TCP:
+@@ -2172,7 +2180,8 @@ static void rtl_ni_qm_deliver(struct rtl_ni_rxq *rxq, struct sk_buff *skb,
+ 			if (csum &&
+ 			    (wifi_forwarded ||
+ 			     get_unaligned_be16(skb->data + 12) == ETH_P_IP) &&
+-			    rtl_ni_rx_csum_valid(cmd, skb->data, skb->len))
++			    rtl_ni_rx_csum_valid(cmd, skb->data, skb->len,
++						 ETH_HLEN))
+ 				skb->ip_summed = CHECKSUM_UNNECESSARY;
+ 			skb->dev = wifi->netdev;
+ 			skb->priority = h1 & 7;
+@@ -2189,7 +2198,8 @@ static void rtl_ni_qm_deliver(struct rtl_ni_rxq *rxq, struct sk_buff *skb,
+ 		endpoint = rcu_dereference(ni->pon);
+ 		if (endpoint && (source == QM_SOURCE_PON ||
+ 				 source >= QM_SOURCE_PON_LLID)) {
+-			if (csum && rtl_ni_rx_csum_valid(cmd, skb->data, skb->len))
++			if (csum && rtl_ni_rx_csum_valid(cmd, skb->data, skb->len,
++							 ETH_HLEN))
+ 				skb->ip_summed = CHECKSUM_UNNECESSARY;
+ 			atomic_long_inc(&rxq->rx_pkts);
+ 			endpoint->receive(endpoint, napi, skb,
+@@ -2210,7 +2220,8 @@ static void rtl_ni_qm_deliver(struct rtl_ni_rxq *rxq, struct sk_buff *skb,
+ 		return;
+ 	}
+ 	if (csum && (dev->features & NETIF_F_RXCSUM) &&
+-	    rtl_ni_rx_csum_valid(cmd, skb->data, skb->len))
++	    rtl_ni_rx_csum_valid(cmd, skb->data, skb->len,
++				 ETH_HLEN + (dev->dsa_ptr ? 8 : 0)))
+ 		skb->ip_summed = CHECKSUM_UNNECESSARY;
+ 	skb->protocol = eth_type_trans(skb, dev);
+ 	DEV_STATS_INC(dev, rx_packets);
+diff --git a/target/linux/rtl9617c/files-6.18/drivers/phy/realtek/phy-taurus-serdes.c b/target/linux/rtl9617c/files-6.18/drivers/phy/realtek/phy-taurus-serdes.c
+index e74f824..d49a44b 100644
+--- a/target/linux/rtl9617c/files-6.18/drivers/phy/realtek/phy-taurus-serdes.c
++++ b/target/linux/rtl9617c/files-6.18/drivers/phy/realtek/phy-taurus-serdes.c
+@@ -751,11 +751,43 @@ static ssize_t p6_status_show(struct device *dev,
+ 			  !!(p1_r30 & BIT(8)), !!(p1_r30 & BIT(4)),
+ 			  !!(p1_r30 & BIT(0)), !!(p5_r1 & BIT(15)));
+ }
++/* Global S3 SerDes state, as seen from the syscon block.  Used to verify
++ * that the lane really got muxed/powered and that its PLL locked.
++ */
++static ssize_t s3_glb_show(struct device *dev, struct device_attribute *attr,
++			   char *buf)
++{
++	struct taurus_serdes *serdes = dev_get_drvdata(dev);
++	u32 phy_ctrl = ~0U, dphy_rst = ~0U, pwr = ~0U;
++	u32 phy_stat = ~0U, sgmii_misc = ~0U, pcs = ~0U;
++
++	if (!serdes->glb)
++		return sysfs_emit(buf, "no syscon\n");
++
++	regmap_read(serdes->glb, serdes->ctrl_off, &phy_ctrl);
++	regmap_read(serdes->glb, serdes->reset_off, &dphy_rst);
++	regmap_read(serdes->glb, serdes->power_off, &pwr);
++	regmap_read(serdes->glb, serdes->ctrl_off + 0x08, &phy_stat);
++	regmap_read(serdes->glb, serdes->ctrl_off + 0x0c, &sgmii_misc);
++	regmap_read(serdes->glb, serdes->ctrl_off + 0x10, &pcs);
++
++	return sysfs_emit(buf,
++			  "phy_ctrl=0x%08x dphy_rst=0x%08x phy_pwr=0x%08x\n"
++			  "phy_status=0x%08x sgmii_misc=0x%08x pcs_ctrl=0x%08x\n"
++			  "s3_mux=%u s3_ckusable=%u sgmii_ckusable=%u rx_dis=%u tx_dis=%u\n",
++			  phy_ctrl, dphy_rst, pwr, phy_stat, sgmii_misc, pcs,
++			  (phy_ctrl >> 25) & 0x3, !!(phy_stat & BIT(4)),
++			  !!(phy_stat & BIT(7)), !!(pcs & BIT(1)),
++			  !!(pcs & BIT(0)));
++}
++static DEVICE_ATTR_RO(s3_glb);
++
+ static DEVICE_ATTR_RO(p6_status);
+ 
+ static struct attribute *taurus_serdes_attrs[] = {
+ 	&dev_attr_p6_fpga_mode.attr,
+ 	&dev_attr_p6_status.attr,
++	&dev_attr_s3_glb.attr,
+ 	NULL,
+ };
+ ATTRIBUTE_GROUPS(taurus_serdes);
+diff --git a/target/linux/rtl9617c/files-6.18/drivers/spi/spi-taurus-qspi.c b/target/linux/rtl9617c/files-6.18/drivers/spi/spi-taurus-qspi.c
+index 257909c..4404dc1 100644
+--- a/target/linux/rtl9617c/files-6.18/drivers/spi/spi-taurus-qspi.c
++++ b/target/linux/rtl9617c/files-6.18/drivers/spi/spi-taurus-qspi.c
+@@ -98,7 +98,13 @@ static u32 taurus_qspi_access(const struct spi_mem_op *op)
+ static u32 taurus_qspi_ext_access(const struct spi_mem_op *op)
+ {
+ 	unsigned int dummy = taurus_qspi_dummy_cycles(op);
+-	u32 addr_cnt = op->addr.nbytes ? op->addr.nbytes - 1 : 0x7;
++	/*
++	 * Addressless ops (e.g. 0x9f READ_ID) still need one address byte of
++	 * zero, matching the vendor/U-Boot programming model.  Using 0x7 here
++	 * made the controller shift in three extra bytes, so READ_ID returned
++	 * d4 c9 d4 c9 d4 instead of c9 d4 ...
++	 */
++	u32 addr_cnt = op->addr.nbytes ? op->addr.nbytes - 1 : 0;
+ 	u32 dummy_cnt = dummy ? dummy - 1 : 0x3f;
+ 
+ 	return FIELD_PREP(TAURUS_QSPI_EXT_OPCODE, op->cmd.opcode) |
+@@ -116,12 +122,51 @@ static int taurus_qspi_data(struct taurus_qspi *qspi,
+ 	unsigned int offset = 0;
+ 	int ret = 0;
+ 
++	/*
++	 * READ_ID (0x9f) is requested as 5 bytes, but this controller returns
++	 * at most 32 bits per access and a second kick restarts the whole
++	 * command (which shifts the ID by one byte).  Read at most 4 bytes in
++	 * a single access and zero the rest.
++	 */
++	if (!out && op->cmd.opcode == 0x9f) {
++		u8 *buf = op->data.buf.in;
++		unsigned int n = min_t(unsigned int, op->data.nbytes, 4);
++		unsigned int i;
++		u32 ext, word;
++
++		ext = FIELD_PREP(TAURUS_QSPI_EXT_OPCODE, op->cmd.opcode) |
++		      FIELD_PREP(TAURUS_QSPI_EXT_DATA_CNT, n - 1) |
++		      FIELD_PREP(TAURUS_QSPI_EXT_ADDR_CNT, 0) |
++		      FIELD_PREP(TAURUS_QSPI_EXT_DUMMY_CNT, 0x3f) |
++		      TAURUS_QSPI_EXT_RD_CMD_EN;
++
++		writel(TAURUS_QSPI_ACC_EXTEND,
++		       qspi->base + TAURUS_QSPI_SF_ACCESS);
++		writel(ext, qspi->base + TAURUS_QSPI_SF_EXT_ACCESS);
++		writel(0, qspi->base + TAURUS_QSPI_SF_ADDRESS);
++
++		ret = taurus_qspi_kick(qspi, false);
++		if (!ret) {
++			word = readl(qspi->base + TAURUS_QSPI_SF_DATA);
++			for (i = 0; i < n; i++)
++				buf[i] = word >> (8 * i);
++			for (; i < op->data.nbytes; i++)
++				buf[i] = 0;
++		}
++
++		writel(0, qspi->base + TAURUS_QSPI_SF_ACCESS);
++		writel(0, qspi->base + TAURUS_QSPI_SF_EXT_ACCESS);
++		return ret;
++	}
++
+ 	writel(taurus_qspi_access(op), qspi->base + TAURUS_QSPI_SF_ACCESS);
+ 	writel(0, qspi->base + TAURUS_QSPI_SF_EXT_ACCESS);
+ 	writel(taurus_qspi_ext_access(op),
+ 	       qspi->base + TAURUS_QSPI_SF_EXT_ACCESS);
+ 	if (op->addr.nbytes)
+ 		writel(op->addr.val, qspi->base + TAURUS_QSPI_SF_ADDRESS);
++	else
++		writel(0, qspi->base + TAURUS_QSPI_SF_ADDRESS);
+ 
+ 	while (offset < op->data.nbytes) {
+ 		unsigned int n = min_t(unsigned int, op->data.nbytes - offset, 4);
+@@ -227,6 +272,14 @@ static bool taurus_qspi_supports_op(struct spi_mem *mem,
+ static int taurus_qspi_adjust_op_size(struct spi_mem *mem,
+ 				      struct spi_mem_op *op)
+ {
++	/*
++	 * The controller returns at most 32 bits per access, and a second
++	 * kick restarts the whole command.  READ_ID (0x9f) asks for 5 bytes,
++	 * which cannot be read in one go, so truncate it to 4 bytes: that is
++	 * enough for the spi-nand ID table.
++	 */
++	if (op->cmd.opcode == 0x9f && op->data.nbytes > 4)
++		op->data.nbytes = 4;
+ 	op->data.nbytes = min_t(unsigned int, op->data.nbytes,
+ 				TAURUS_QSPI_MAX_DATA);
+ 	return 0;
+diff --git a/target/linux/rtl9617c/image/Makefile b/target/linux/rtl9617c/image/Makefile
+index c884696..58f2be0 100644
+--- a/target/linux/rtl9617c/image/Makefile
++++ b/target/linux/rtl9617c/image/Makefile
+@@ -110,4 +110,12 @@ define Device/youhua_pt1570_r10_4ge
+ endef
+ TARGET_DEVICES += youhua_pt1570_r10_4ge
+ 
++define Device/raisecom_msg2600e
++  DEVICE_VENDOR := Raisecom
++  DEVICE_MODEL := MSG2600E-XES-8E8V-W2
++  DEVICE_DTS := rtl9617c-raisecom-msg2600e
++  DEVICE_PACKAGES := luci luci-ssl block-mount e2fsprogs wpad-mbedtls kmod-rtw89-8852ce kmod-rtw89-8192xbe wifi-scripts iw-full iwinfo wireless-regdb
++endef
++TARGET_DEVICES += raisecom_msg2600e
++
+ $(eval $(call BuildImage))
