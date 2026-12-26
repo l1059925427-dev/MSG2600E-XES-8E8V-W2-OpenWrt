@@ -12,6 +12,7 @@
 | `fip_fix1.bin` | U 盘启动固件（U-Boot FIP，写入 `fip0`） |
 | `MSG2600E_USB_OpenWrt_20261223.img.gz` | 适配好的 OpenWrt U 盘整盘镜像（解压 2 GiB） |
 | `stock_fip0_backup.bin` | 原厂 `fip0` 回退备份 |
+| `source/` | ImmortalWrt 系统与 U-Boot 源码（含 `source/README.md`，已去除调试脚本） |
 
 ## 二、设备与当前配置
 
